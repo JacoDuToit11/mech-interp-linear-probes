@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+.DS_Store
+data/
+*.log
+
+# scratch / superseded by probe.py
+_*.py
+probe_by_layer.png
+sanity_results.json

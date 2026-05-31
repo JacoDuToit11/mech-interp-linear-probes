@@ -1,0 +1,10 @@
+torch>=2.3
+transformer-lens>=2.15
+transformers>=4.50
+datasets>=2.20
+scikit-learn>=1.3
+einops
+matplotlib
+numpy
+jupytext
+ipykernel
