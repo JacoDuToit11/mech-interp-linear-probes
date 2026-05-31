@@ -15,6 +15,7 @@
 
 import argparse
 import json
+import os
 import time
 
 import numpy as np
@@ -26,6 +27,8 @@ from transformer_lens import HookedTransformer
 import matplotlib.pyplot as plt
 
 MODEL_NAME = "google/gemma-3-270m"
+DATA_DIR = "data"
+RESULTS_DIR = "results"
 _MODEL = None
 
 
@@ -105,13 +108,24 @@ def load_jsonl(path: str):
 
 def load_eval_awareness(n: int = None):
     """Benchmark/test-format vs. real user query (Phase 3 — still a small sample)."""
-    return load_jsonl("eval_awareness_sample.jsonl")
+    return load_jsonl(os.path.join(DATA_DIR, "eval_awareness_sample.jsonl"))
 
 
 EXPERIMENTS = {
-    "sentiment":      dict(loader=load_sentiment,      label_names=("negative", "positive")),
-    "truth":          dict(loader=load_truth,          label_names=("false", "true")),
-    "eval_awareness": dict(loader=load_eval_awareness, label_names=("deployment", "eval")),
+    "sentiment": dict(
+        loader=load_sentiment, label_names=("negative", "positive"),
+        desc="SST-2 binary sentiment. The sanity feature we know is linearly present.",
+    ),
+    "truth": dict(
+        loader=load_truth, label_names=("false", "true"),
+        desc="True vs. false factual statements (matched-pair design). Foundation of "
+             "lie-detection / deception work — does the model encode factual correctness?",
+    ),
+    "eval_awareness": dict(
+        loader=load_eval_awareness, label_names=("deployment", "eval"),
+        desc="Benchmark/test-format vs. real user query. Starter sample (Phase 3) — "
+             "scale with MMLU + WildChat before reading too much into it.",
+    ),
 }
 
 
@@ -135,12 +149,12 @@ def extract(model, texts, layers):
     return X
 
 
-def run(name, device="cpu", layers=None, test_size=0.3, seed=0):
+def run(name, device="cpu", layers=None, test_size=0.3, seed=0, n=None):
     if name not in EXPERIMENTS:
         raise SystemExit(f"unknown experiment '{name}'. choices: {list(EXPERIMENTS)}")
     cfg = EXPERIMENTS[name]
 
-    texts, labels = cfg["loader"]()
+    texts, labels = cfg["loader"](n) if n is not None else cfg["loader"]()
     labels = np.asarray(labels)
     pos_rate = labels.mean()
     baseline = max(pos_rate, 1 - pos_rate)  # majority-class accuracy
@@ -170,10 +184,14 @@ def run(name, device="cpu", layers=None, test_size=0.3, seed=0):
     print(f"\n[{name}] best layer: {layers[best]} ({accs[best]:.3f}), "
           f"baseline {baseline:.3f}", flush=True)
 
-    out = dict(experiment=name, layers=layers, accs=accs,
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    out = dict(experiment=name, desc=cfg["desc"], label_names=list(cfg["label_names"]),
+               model=MODEL_NAME, layers=layers, accs=accs,
                best_layer=layers[best], best_acc=accs[best],
                baseline=float(baseline), n=len(texts))
-    json.dump(out, open(f"results_{name}.json", "w"), indent=2)
+    json_path = os.path.join(RESULTS_DIR, f"results_{name}.json")
+    png_path = os.path.join(RESULTS_DIR, f"probe_{name}.png")
+    json.dump(out, open(json_path, "w"), indent=2)
 
     plt.figure(figsize=(8, 4))
     plt.plot(layers, accs, marker="o")
@@ -181,8 +199,16 @@ def run(name, device="cpu", layers=None, test_size=0.3, seed=0):
     plt.xlabel("layer"); plt.ylabel("probe test accuracy")
     plt.title(f"{name} probe by layer ({MODEL_NAME})")
     plt.ylim(0.45, 1.02); plt.grid(True, alpha=0.3); plt.legend(); plt.tight_layout()
-    plt.savefig(f"probe_{name}.png", dpi=120)
-    print(f"saved probe_{name}.png + results_{name}.json", flush=True)
+    plt.savefig(png_path, dpi=120)
+    print(f"saved {png_path} + {json_path}", flush=True)
+
+    # regenerate the aggregate report so results/REPORT.md is always current
+    try:
+        import report
+        report.build_report(RESULTS_DIR)
+        print(f"updated {os.path.join(RESULTS_DIR, 'REPORT.md')}", flush=True)
+    except Exception as e:  # report generation is best-effort, never fail a run over it
+        print(f"(report not regenerated: {e})", flush=True)
     return out
 
 
@@ -192,15 +218,16 @@ def main():
     p.add_argument("--device", default="cpu", help="cpu (default, correct) or mps (faster)")
     p.add_argument("--layers", default=None, help="comma-separated layers, e.g. 0,3,6,9")
     p.add_argument("--test-size", type=float, default=0.3)
+    p.add_argument("--n", type=int, default=None, help="dataset size (where the loader supports it)")
     args = p.parse_args()
 
     if args.experiment == "list":
         for k, v in EXPERIMENTS.items():
-            print(f"  {k:16s} labels={v['label_names']}")
+            print(f"  {k:16s} labels={v['label_names']}  — {v['desc']}")
         return
 
     layers = [int(x) for x in args.layers.split(",")] if args.layers else None
-    run(args.experiment, device=args.device, layers=layers, test_size=args.test_size)
+    run(args.experiment, device=args.device, layers=layers, test_size=args.test_size, n=args.n)
 
 
 if __name__ == "__main__":

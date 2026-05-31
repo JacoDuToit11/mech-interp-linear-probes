@@ -4,8 +4,10 @@ __pycache__/
 venv/
 .ipynb_checkpoints/
 .DS_Store
-data/
 *.log
+
+# large/downloaded datasets (curated samples in data/ ARE tracked)
+data/cache/
 
 # scratch / superseded by probe.py
 _*.py

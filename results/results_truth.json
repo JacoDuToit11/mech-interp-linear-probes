@@ -1,5 +1,11 @@
 {
   "experiment": "truth",
+  "desc": "True vs. false factual statements (matched-pair design). Foundation of lie-detection / deception work \u2014 does the model encode factual correctness?",
+  "label_names": [
+    "false",
+    "true"
+  ],
+  "model": "google/gemma-3-270m",
   "layers": [
     0,
     1,
